@@ -1,12 +1,16 @@
 use std::{env, path};
 
+const BINDINGS: &str = "bindings.rs";
+
 fn main() {
     let manifest_path = env::var("CARGO_MANIFEST_DIR")
         .map(path::PathBuf::from)
         .expect("Env variable `CARGO_MANIFEST_DIR` should be set by Cargo");
 
-    if let Err(error) = generate_bindings(&manifest_path) {
-        panic!("Failed to generate X-Plane SDK bindings: {error}");
+    if !manifest_path.join("src").join(BINDINGS).exists() {
+        if let Err(error) = generate_bindings(&manifest_path) {
+            panic!("Failed to generate X-Plane SDK bindings: {error}");
+        }
     }
 
     link_libraries(&manifest_path);
@@ -30,7 +34,7 @@ fn generate_bindings(manifest_path: &path::Path) -> std::io::Result<()> {
     headers.extend(collect_headers_in(&widgets_sdk_path)?);
     let xplm_sdk_path = sdk_path.join("XPLM");
     headers.extend(collect_headers_in(&xplm_sdk_path)?);
-    let out_path = manifest_path.join("src").join("bindings.rs");
+    let out_path = manifest_path.join("src").join(BINDINGS);
 
     // https://developer.x-plane.com/sdk/plugin-sdk-downloads
     let mut builder = bindgen::Builder::default();
