@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::{env, path};
 
 const BINDINGS: &str = "bindings.rs";
@@ -7,34 +8,20 @@ fn main() {
         .map(path::PathBuf::from)
         .expect("Env variable `CARGO_MANIFEST_DIR` should be set by Cargo");
 
-    if !manifest_path.join("src").join(BINDINGS).exists() {
-        if let Err(error) = generate_bindings(&manifest_path) {
-            panic!("Failed to generate X-Plane SDK bindings: {error}");
-        }
-    }
-
+    println!("cargo:rerun-if-changed=NULL");
     link_libraries(&manifest_path);
+    generate_bindings(&manifest_path).expect("Failed to generate bindings");
 }
 
-fn generate_bindings(manifest_path: &path::Path) -> std::io::Result<()> {
-    fn collect_headers_in(path: &path::Path) -> std::io::Result<Vec<String>> {
-        let mut headers = Vec::new();
-        for entry in path.read_dir()? {
-            let path = entry?.path();
-            if path.is_file() && path.extension().map(|ext| ext == "h").unwrap_or_default() {
-                headers.push(path.to_str().expect("Invalid UTF-8 string").to_string());
-            }
-        }
-        Ok(headers)
-    }
-
+fn generate_bindings(manifest_path: &Path) -> std::io::Result<()> {
     let sdk_path = manifest_path.join("SDK").join("CHeaders");
     let mut headers = Vec::new();
     let widgets_sdk_path = sdk_path.join("Widgets");
     headers.extend(collect_headers_in(&widgets_sdk_path)?);
     let xplm_sdk_path = sdk_path.join("XPLM");
     headers.extend(collect_headers_in(&xplm_sdk_path)?);
-    let out_path = manifest_path.join("src").join(BINDINGS);
+    let out_dir = env::var("OUT_DIR").expect("Env variable `OUT_DIR` should be set by Cargo");
+    let bindings = Path::new(&out_dir).join(BINDINGS);
 
     // https://developer.x-plane.com/sdk/plugin-sdk-downloads
     let mut builder = bindgen::Builder::default();
@@ -58,16 +45,29 @@ fn generate_bindings(manifest_path: &path::Path) -> std::io::Result<()> {
             "-DXPLM301", // X-Plane 11.20 & newer (64-bit only)
             "-DXPLM303", // X-Plane 11.50 & newer (64-bit only)
             "-DXPLM400", // X-Plane 12.04 & newer (64-bit only)
-            "-DXPLM410", // X-Plane 12.1.0 & newer (64-bit only)
+            "-DXPLM411", // X-Plane 12.1.0 & newer (64-bit only)
+            "-DXPLM420", // X-Plane 12.3.0 & newer (64-bit only)
+            "-DXPLM430", // X-Plane 12.4.0 & newer (64-bit only)
             &format!("-I{}", xplm_sdk_path.display()),
             &format!("-I{}", widgets_sdk_path.display()),
         ])
         .generate()
         .expect("Failed to generate bindings")
-        .write_to_file(out_path)
+        .write_to_file(bindings)
 }
 
-fn link_libraries(manifest_path: &path::Path) {
+fn collect_headers_in(path: &Path) -> std::io::Result<Vec<String>> {
+    let mut headers = Vec::new();
+    for entry in path.read_dir()? {
+        let path = entry?.path();
+        if path.is_file() && path.extension().map(|ext| ext == "h").unwrap_or_default() {
+            headers.push(path.to_str().expect("Invalid UTF-8 string").to_string());
+        }
+    }
+    Ok(headers)
+}
+
+fn link_libraries(manifest_path: &Path) {
     let library_path = manifest_path.join("SDK").join("Libraries");
 
     if cfg!(target_os = "windows") {
